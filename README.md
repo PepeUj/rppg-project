@@ -1,25 +1,97 @@
-# Remote Photoplethysmography (rPPG) — Research Project
+# Remote Photoplethysmography (rPPG) — Validation Against Fingertip PPG
 
-A Python research project for estimating pulse-related signals and heart rate from facial video, using **MediaPipe Face Mesh** for facial landmark tracking and the **Plane-Orthogonal-to-Skin (POS)** method for signal extraction.
+A Python research project that estimates heart rate from facial video and validates it against simultaneous **contact (fingertip) PPG recordings**. Facial landmarks come from **MediaPipe Face Mesh**; the pulse signal is extracted with the **Plane-Orthogonal-to-Skin (POS)** method, with **CHROM** as a comparison.
 
-The project compares camera-based rPPG estimates against simultaneous **contact PPG recordings** exported as CSV files. It supports separate recordings under three conditions: **rest**, **talking**, and **after movement**.
+Recordings are made under three conditions: **rest**, **talking**, and **after movement**.
 
 > **Research only.** This project is experimental, not a clinical or diagnostic heart-rate monitor. A plausible spectral peak does not necessarily represent the true pulse.
 
-## Current status — V1–V4
+## Current status
 
-| Version | Main functionality |
-| --- | --- |
-| V1 | Combined facial-region RGB extraction, POS, band-pass filtering, dominant-frequency BPM estimate |
-| V2 | Separate forehead/cheek RGB traces and automatic region selection using spectral concentration |
-| V3 | Additional diagnostics for face-region placement, raw RGB channels, and frequency spectra; same BPM algorithm as V2 |
-| V4 | Revised facial ROI geometry and exploratory movement/illumination artifact flags; flags are diagnostic rather than automatic artifact removal |
+**V8 is the current and best version, and it is frozen.** No further tuning is done on this dataset.
 
-The underlying HR estimates remain exploratory. V2 and V3 are expected to produce identical BPM results for matching settings.
+Headline result (V8, scored against a heart rate measured from the contact-PPG waveform, 27 of 36 recordings with a usable reference):
+
+| Condition | n | MAE (BPM) | Median abs. error | Bias | Pearson r | Within ±5 BPM | 95% limits of agreement |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Rest | 10 | 6.3 | 1.3 | −5.0 | 0.49 | 80% | −28.1 to +18.0 |
+| After movement | 9 | 4.5 | 1.8 | −0.6 | 0.86 | 56% | −13.7 to +12.5 |
+| Talking | 8 | 32.3 | 36.2 | −30.7 | −0.42 | 25% | −90.0 to +28.6 |
+| Rest + after movement | 19 | 5.4 | 1.4 | −2.9 | 0.83 | 68% | −22.0 to +16.1 |
+
+In short:
+
+- **Rest and after movement agree with the contact sensor** in most recordings (median error below 2 BPM). A few individual recordings fail badly, which is why the mean error and the limits of agreement are much wider than the median.
+- **Talking fails.** Five of eight estimates fall between 49 and 63 BPM regardless of the true heart rate, which indicates that facial motion from speech dominates the signal.
+- Pooled over all three conditions, V8 does **not** beat a constant guess (MAE 13.4 vs 12.4 BPM), entirely because of the talking condition. For rest + after movement it does (5.4 vs 13.0 BPM).
+
+## Versions
+
+| Version | What changed | Reported BPM comes from |
+| --- | --- | --- |
+| V1 | Baseline: one combined RGB trace from forehead + cheeks, POS, band-pass, strongest spectral peak | Combined regions |
+| V2 | Separate RGB trace per region; region chosen by spectral concentration | Selected region |
+| V3 | Diagnostic plots (region placement, raw RGB, spectra); same estimate as V2 | Selected region |
+| V4 | Convex-hull cheek masks, lower forehead patch, brightness/motion artifact flags (diagnostic only) | Selected region |
+| V5 | Adds CHROM; several spectral candidates per region; cross-region agreement; heuristic confidence score | Windowed candidate consensus |
+| V6 | Frequency clustering across regions and methods; per-window BPM timeline | Cluster consensus |
+| V7 | **Fix:** spatial mean instead of median over pixels. **Fix:** real frame timestamps instead of nominal FPS. Removes all data-driven selection | Fixed in advance: POS on combined regions |
+| V8 | **Fix:** frames rotated upright (OpenCV ignored the phone's rotation tag, so V1–V7 analysed sideways faces and never obtained a forehead region). **Fix:** cheek patches moved below glasses; taller forehead band | Fixed in advance: POS on combined regions |
+
+V5 and V6 require `rppg_v4.py` in the same folder; V7 and V8 use it for plotting helpers.
+
+### Three problems found during development
+
+1. **Sideways frames.** Portrait phone video is stored rotated with a metadata tag. Our OpenCV build did not apply the tag, so V1–V7 processed sideways faces: the forehead region failed in every frame and the cheek regions landed inside glasses lenses. V8 detects the upright orientation itself.
+2. **Lagging reference.** The contact device's `BPM` column is a running value that lags behind its own waveform. Heart rate usually fell during a recording, so the column read high. Measuring beat-to-beat intervals from the waveform removes this lag and roughly halves the apparent error at rest and after movement (V8: 12.4 → 6.3 and 9.8 → 4.5 BPM).
+3. **Pixel median.** V1–V6 took the median over 8-bit pixels, which quantises a pulse signal that is smaller than one grey level. V7 uses the mean. On its own this had a modest effect.
+
+## Results by version
+
+**A. Original reference (median of the device's `BPM` column), all 36 recordings.** MAE in BPM.
+
+| Version | Rest | Talking | After movement | Overall MAE | Overall bias | Pearson r | Within ±5 BPM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| V1 | 26.6 | 30.8 | 24.3 | 27.2 | −15.6 | 0.06 | 17% |
+| V2 | 17.6 | 25.3 | 22.4 | 21.8 | −21.4 | 0.27 | 22% |
+| V3 | 17.6 | 25.3 | 22.4 | 21.8 | −21.4 | 0.27 | 22% |
+| V4 | 18.9 | 26.2 | 22.0 | 22.3 | −15.0 | 0.15 | 28% |
+| V5 | 16.9 | 19.6 | 24.3 | 20.3 | −16.7 | 0.11 | 28% |
+| V6 | 15.9 | 21.4 | 21.4 | 19.6 | −14.4 | 0.05 | 31% |
+| V7 | 14.5 | 21.6 | 19.1 | 18.4 | −16.2 | 0.20 | 36% |
+| V8 | **12.4** | 25.2 | **9.8** | **15.8** | −14.1 | **0.30** | **39%** |
+
+**B. Waveform reference, 27 recordings with a usable reference.** MAE in BPM.
+
+| Version | Rest (n=10) | Talking (n=8) | After movement (n=9) | Overall MAE | Overall median abs. error | Within ±5 BPM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| V1 | 21.6 | 31.2 | 23.4 | 25.0 | 24.3 | 22% |
+| V2 | 9.0 | 27.6 | 18.6 | 17.7 | 7.5 | 41% |
+| V3 | 9.0 | 27.6 | 18.6 | 17.7 | 7.5 | 41% |
+| V4 | 13.7 | 28.9 | 21.5 | 20.8 | 11.9 | 26% |
+| V5 | 12.9 | **19.8** | 17.7 | 16.5 | 6.6 | 44% |
+| V6 | 12.4 | 21.3 | 18.6 | 17.1 | 7.5 | 37% |
+| V7 | 9.3 | 21.0 | 17.4 | 15.5 | 5.6 | 48% |
+| V8 | **6.3** | 32.3 | **4.5** | **13.4** | **1.9** | **56%** |
+
+Notes on these tables:
+
+- V8 is best overall and best at rest and after movement under both references. It is **not** best for talking, where no version works.
+- V2 and V3 are identical by design (V3 only adds plots).
+- The Friedman test for a difference in absolute error between conditions is not significant for V8 (χ² = 4.57, p = 0.10), but after exclusions only 7 participants have all three conditions, so the test is underpowered.
+
+### Excluded references
+
+Nine recordings are excluded from table B because their waveform reference is doubtful. The rule: the beat-based and spectral heart rates differ by more than 8 BPM, or the beat intervals are highly irregular (coefficient of variation above 0.20).
+
+- **Six** are all recordings of two participants whose contact-PPG files were logged in a different format (about 100 rows per second instead of about 1000, much weaker signal).
+- **Three** are single recordings (two talking, one after movement).
+
+Statistics should be reported both with and without these recordings.
 
 ## Dataset and naming convention
 
-The current study has **12 participants**, with **three approximately 10-second recordings per participant** (**36 paired video/contact-PPG recordings**).
+The study has **12 participants**, with **three approximately 10-second recordings per participant** (**36 paired video/contact-PPG recordings**). Recording lengths vary from about 9 to 15 seconds because camera and sensor were started and stopped by hand.
 
 | Number | Condition | Video | Contact PPG |
 | --- | --- | --- | --- |
@@ -29,28 +101,25 @@ The current study has **12 participants**, with **three approximately 10-second 
 
 Place each participant's six files inside `dataset/NAME/`. The scripts use the participant folder's name to match pairs.
 
+Contact-PPG CSVs are semicolon-separated with decimal commas and no timestamp column. Most use the columns `Tension_Brute_V; BPM; Enveloppe_superieur; Signal_PPG`; two participants' files use `Raw_Voltage_V; BPM; Upper_Envelope; PPG_Signal`.
+
 ```text
 remote-ppg/
-├── rppg_v1.py
-├── rppg_v2.py
-├── rppg_v3.py
-├── rppg_v4.py
-├── validate_dataset.py
-├── batch_process.py
-├── evaluate.py
+├── rppg_v1.py ... rppg_v8.py     # rPPG pipeline versions (V8 is current)
+├── validate_dataset.py           # Check that every video has a PPG file
+├── batch_process.py              # Run chosen versions on every recording
+├── evaluate.py                   # Recording-level BPM vs device BPM column
+├── reference_from_waveform.py    # Recompute the reference from the PPG waveform
+├── evaluate_stats.py             # Agreement statistics and Bland-Altman plots
+├── results_figure.py             # Overview figure for one version
+├── waveform_analysis.py          # Aligned waveform comparison per recording
+├── analyze_v5.py                 # Retrospective diagnostics for V5
 ├── plot_contact_ppg.py           # Optional reference-PPG visualizer
 ├── requirements.txt
 ├── README.md
 ├── .gitignore
-├── dataset/                     # Private; not committed
-│   └── NAME/
-│       ├── NAME1.mp4
-│       ├── ppg_NAME1.csv
-│       ├── NAME2.mp4
-│       ├── ppg_NAME2.csv
-│       ├── NAME3.mp4
-│       └── ppg_NAME3.csv
-└── results/                     # Local generated outputs; not committed
+├── dataset/                      # Private; not committed
+└── results/                      # Local generated outputs; not committed
 ```
 
 The `dataset/` and `results/` directories are intentionally excluded from version control due to identifiable video footage, physiological measurements, participant labels, and local file paths. Data access and consent must be handled separately from code sharing.
@@ -78,86 +147,85 @@ Run the commands from the project root.
 python validate_dataset.py
 ```
 
-With the complete current dataset, the expected result is 36 pairs from 12 participant directories. The validator writes `results/summary/recordings_manifest.csv`.
+Expected: 36 pairs from 12 participant directories. Writes `results/summary/recordings_manifest.csv`.
 
 **2. Batch-process the videos**
 
 ```powershell
 python batch_process.py --dry-run
-python batch_process.py --versions v4
-# Or compare all versions:
-python batch_process.py --versions v1 v2 v3 v4
+python batch_process.py --versions v8
 ```
 
-The batch runner invokes each version separately and saves output under `results/individual/<participant>/<condition>/<version>/`. Existing completed runs are reused unless `--force` is supplied. **Run all versions in a single batch command before evaluation:** the current batch runner rewrites `results/summary/batch_results.csv` on each invocation, although individual completed outputs remain cached.
+Each version runs as a separate process and writes to `results/individual/<participant>/<condition>/<version>/`. Completed runs are reused unless `--force` is given. Rows from earlier versions are kept in `results/summary/batch_results.csv`, so versions can be run one at a time.
 
-**3. Evaluate the rPPG BPM estimates**
+After a V8 run, open several `face_regions.png` files: the face must be upright with three patches on bare skin.
+
+**3. Evaluate against the device's BPM column**
 
 ```powershell
 python evaluate.py
 ```
 
-The evaluator uses the **median of valid values in the contact PPG CSV's `BPM` column** as a recording-level reference. It produces:
+Writes `results/summary/evaluation/evaluated_recordings.csv` and summary plots.
 
-```text
-results/summary/evaluation/
-├── evaluated_recordings.csv
-├── accuracy_by_condition.csv
-├── actual_vs_estimated_v1.png
-├── actual_vs_estimated_v2.png
-├── actual_vs_estimated_v3.png
-├── actual_vs_estimated_v4.png
-├── mae_by_condition.png
-└── errors_by_recording.png
-```
-
-This is a **recording-level heart-rate comparison**, not a synchronized waveform comparison. The evaluator does not require an assumed contact-PPG sampling rate.
-
-**4. Inspect one recording directly (optional)**
+**4. Recompute the reference from the waveform**
 
 ```powershell
-python rppg_v4.py --video dataset/NAME/NAME1.mp4 --out results/manual_test --skin-tone unknown
+python reference_from_waveform.py
 ```
 
-The `--skin-tone` input is currently stored as metadata; it does not apply a numerical skin-tone correction. Replace `NAME` with a participant's local folder name.
+Writes `evaluated_recordings_waveform.csv` and prints, per recording, the device value, the waveform value, and whether the reference is flagged doubtful.
 
-## Results from the current 36 recordings
+**5. Agreement statistics**
 
-Mean absolute error (MAE, BPM; 12 recordings per condition):
+```powershell
+python evaluate_stats.py --evaluation results/summary/evaluation/evaluated_recordings_waveform.csv --out results/summary/statistics_clean --exclude-doubtful
+```
 
-| Version | Rest | Talking | After movement | Overall |
-| --- | ---: | ---: | ---: | ---: |
-| V1 | 26.61 | 30.75 | 24.29 | 27.22 |
-| V2 | **17.62** | **25.33** | 22.38 | **21.78** |
-| V3 | **17.62** | **25.33** | 22.38 | **21.78** |
-| V4 | 18.89 | 26.19 | **21.96** | 22.35 |
+Reports bias, 95% limits of agreement, MAE, RMSE, Pearson r, the share within ±5 BPM, the error of a constant guess, and a Friedman test across conditions. Saves one Bland-Altman plot per version. Omit `--exclude-doubtful` for all 36 recordings, or use `--exclude-participants NAME NAME`.
 
-All four versions produced recording-level estimates for all 36 recordings in this evaluation, but numerical accuracy is not yet adequate for dependable heart-rate measurement. Most versions show negative overall bias (underestimation). V2/V3 have the lowest overall MAE; V4 should **not** be assumed to be more accurate merely because it is newer.
+**6. Figures**
 
-These are **exploratory in-dataset results**: the recordings were inspected during algorithm development and do not constitute independent generalization performance.
+```powershell
+python results_figure.py
+python waveform_analysis.py
+```
 
-## Signal processing and limitations
+`results_figure.py` saves `results/summary/results_overview.png` (estimated vs reference, and per-recording error by condition). `waveform_analysis.py` aligns each rPPG waveform with its contact-PPG waveform and saves one figure per recording plus `waveform_summary.csv`; its `match_rank` compares each true pair against mismatched pairs, because a best-lag correlation is always fairly high.
 
-- Face tracking: MediaPipe Face Mesh provides facial landmarks used to define skin regions of interest.
-- RGB extraction: Representative color values are computed for each region over time; the exact region geometry varies by version.
-- rPPG: POS processes overlapping, locally normalized RGB windows; a Butterworth band-pass filter isolates approximately 0.7–3.0 Hz (42–180 BPM).
-- BPM: A dominant spectral peak from Welch's power spectrum is treated as a **candidate** heart rate. Motion, exposure changes, and periodic environmental noise may produce misleading peaks.
-- V4 artifact diagnostics highlight unusually large brightness or facial-position changes. The thresholds are exploratory, not validated clinical quality criteria.
-- Contact PPG files contain a waveform column (`PPG_Signal`) and a reported `BPM` column, but the supplied exports have no explicit timestamp column. Estimating sampling frequency from an approximate 10-second recording duration is not sufficient for accurate waveform synchronization.
-- The video and contact sensor may start at different times; waveform-level comparison requires a validated timebase and offset. Contact PPG and facial rPPG may also differ in waveform morphology and polarity.
-- Recording distance (60–100 cm) is experimental setup guidance, not automatically measured by the code.
+**7. Inspect one recording directly (optional)**
 
-## Next steps
+```powershell
+python rppg_v8.py --video dataset/NAME/NAME1.mp4 --out results/manual_test
+```
 
-1. Verify reference sampling frequency, recording timing, and contact PPG quality for waveform-level evaluation.
-2. Develop V5 with an alternative extraction method (e.g. CHROM), better spectral-candidate validation, and meaningful uncertainty reporting.
-3. Compare variants with participant-level separation between tuning and evaluation where possible; document that the existing cohort already informed earlier development.
+## Signal processing (V8)
+
+- **Orientation:** the first frames are tested in four rotations; the one with an upright face is applied to the whole video.
+- **Regions:** a forehead band above the eyebrows and a round patch on each lower cheek, defined from Face Mesh landmarks.
+- **RGB extraction:** spatial mean of the usable pixels in each region per frame, resampled onto a uniform grid using the real frame timestamps.
+- **Pulse signal:** POS on overlapping 1.6 s windows, then a third-order Butterworth band-pass at 0.7–3.0 Hz (42–180 BPM).
+- **Heart rate:** strongest peak of a Hann-windowed periodogram over the whole recording. The reported value always comes from POS on the combined regions; CHROM and per-region estimates are saved for comparison only.
+- **Reference:** contact-PPG waveform band-passed to 0.7–3.5 Hz, one peak per beat, heart rate = 60 / median beat interval.
+
+## Limitations
+
+- **No held-out data.** The same 36 recordings were inspected throughout development. The V7 and V8 changes are bug fixes rather than threshold tuning, but the results are still in-dataset.
+- **Hand-held camera with auto-exposure.** In the inspected videos the whole frame drifts by tens of pixels and skin brightness wanders by several grey levels, about ten times the size of the pulse signal.
+- **Short recordings.** About 10 s gives a spectral resolution of about 6 BPM, and heart rate often changes by 20–40 BPM within a recording, especially after movement.
+- **No synchronisation.** Camera and sensor were started by hand, so waveform comparison relies on alignment after the fact.
+- **Contact-PPG sampling rate not confirmed.** Most files contain about 1000 rows per second, inferred from row counts and beat intervals; this should be verified against the device firmware.
+- **Small samples per condition** (8–10 after exclusions), so single failures strongly affect means and limits of agreement.
+- **Region placement is not validated per recording.** A fringe can cover the forehead band, and cheek patches can touch the lower rim of glasses.
+- **Skin tone** is recorded as metadata only.
 
 ## Privacy and GitHub
 
-Do **not** commit face videos, participant contact PPG CSVs, `.venv/`, or raw results/logs. Keep those local or in an approved restricted research-data store. Before publishing, check `git status` and review tracked files and Git history. `.gitignore` does **not** remove files already committed in the past.
+Do **not** commit face videos, participant contact PPG CSVs, `.venv/`, or raw results/logs. Result figures such as `face_regions.png` show participants' faces. Keep those local or in an approved restricted research-data store. Before publishing, check `git status` and review tracked files and Git history. `.gitignore` does **not** remove files already committed in the past.
 
 ## References
 
-- Wang, W. et al. (2017). *Algorithmic Principles of Remote PPG*. IEEE Transactions on Biomedical Engineering.
+- Wang, W., den Brinker, A. C., Stuijk, S., & de Haan, G. (2017). Algorithmic Principles of Remote PPG. *IEEE Transactions on Biomedical Engineering*, 64(7).
+- de Haan, G., & Jeanne, V. (2013). Robust Pulse Rate From Chrominance-Based rPPG. *IEEE Transactions on Biomedical Engineering*, 60(10).
+- Bland, J. M., & Altman, D. G. (1986). Statistical methods for assessing agreement between two methods of clinical measurement. *The Lancet*, 327(8476).
 - MediaPipe Face Landmarker documentation: https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker

@@ -13,3 +13,4 @@ __pycache__/
 # Generated results
 results/
 dataset/
+results_meanfix/ 

@@ -32,11 +32,17 @@ VERSION_FILES = {
     'v2': 'rppg_v2.py',
     'v3': 'rppg_v3.py',
     'v4': 'rppg_v4.py',
+    'v5': 'rppg_v5.py',
+    'v6': 'rppg_v6.py',
+    'v7': 'rppg_v7.py',
+    'v8': 'rppg_v8.py',
 }
 FIELDS = [
     'participant', 'condition', 'measurement', 'version', 'status',
     'video', 'ppg', 'output_dir', 'estimated_bpm', 'selected_roi',
-    'face_detection_fraction', 'artifact_flag_fraction', 'error',
+    'face_detection_fraction', 'artifact_flag_fraction',
+    'selected_method', 'candidate_bpm', 'bpm_confidence',
+    'bpm_reliable', 'reliable_bpm', 'valid_window_fraction', 'error',
 ]
 
 
@@ -75,6 +81,12 @@ def read_metrics(path):
         'selected_roi': metrics.get('selected_roi', 'combined'),
         'face_detection_fraction': metrics.get('face_detection_fraction', ''),
         'artifact_flag_fraction': metrics.get('artifact_flag_fraction', ''),
+        'selected_method': metrics.get('selected_method', ''),
+        'candidate_bpm': metrics.get('candidate_bpm', ''),
+        'bpm_confidence': metrics.get('bpm_confidence', ''),
+        'bpm_reliable': metrics.get('bpm_reliable', ''),
+        'reliable_bpm': metrics.get('reliable_bpm', ''),
+        'valid_window_fraction': metrics.get('valid_window_fraction', ''),
     }
 
 
@@ -118,8 +130,14 @@ def main():
         return
 
     summary = output / 'summary' / 'batch_results.csv'
-    # Start a fresh summary for this invocation. Existing per-recording
-    # completed outputs can be reused without rerunning their videos.
+    # Preserve earlier version rows: running --versions v5 must NOT erase
+    # the V1-V4 rows from batch_results.csv. New jobs replace matching rows.
+    previous = {}
+    if summary.is_file():
+        with summary.open(newline='', encoding='utf-8') as file:
+            for existing in csv.DictReader(file):
+                key = (existing['participant'], existing['condition'], existing['version'])
+                previous[key] = {field: existing.get(field, '') for field in FIELDS}
     rows = []
     jobs = [(pair, version) for pair in pairs for version in args.versions]
     for job_index, ((person, number, condition, video, ppg), version) in enumerate(jobs, start=1):
@@ -167,12 +185,14 @@ def main():
                 row['error'] = f'Exit code {result.returncode}; inspect {folder / "run.log"}'
 
         rows.append(row)
-        save_summary(summary, rows)
+        key = (row['participant'], row['condition'], row['version'])
+        previous[key] = row
+        save_summary(summary, [previous[k] for k in sorted(previous)])
         print('    ', row['status'], row['estimated_bpm'], row['error'], flush=True)
 
     successful = sum(row['status'] in ('success', 'cached') for row in rows)
     print(f'\nCompleted: {successful}/{len(rows)} usable results.')
-    print(f'Master summary: {summary}')
+    print(f'Master summary: {summary} ({len(previous)} total rows across versions)')
     print('BPM numbers are UNVALIDATED camera estimates, not contact PPG comparisons.')
 
 
