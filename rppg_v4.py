@@ -35,7 +35,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from scipy.signal import butter, sosfiltfilt, welch, correlate, correlation_lags, detrend
-
+from scipy.stats import trim_mean
 # ------------------------------------------------------------
 # FACIAL REGION GEOMETRY - NEW IN V4
 # ------------------------------------------------------------
@@ -179,7 +179,7 @@ def extract_rgb(video, stride=1):
                             pixels = pixels[(pixels.min(axis=1) > 12) &
                                             (pixels.max(axis=1) < 245)]
                         if len(pixels) >= 30:
-                            value = np.median(pixels, axis=0)
+                            value = trim_mean(pixels, 0.1, axis=0)   # drops top/bottom 10%, keeps sub-integer precision
                             available.append(value)
                             diagnostic_polygons[name] = polygon
                     region_rgb[name].append(value)
