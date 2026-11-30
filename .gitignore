@@ -14,3 +14,8 @@ __pycache__/
 results/
 dataset/
 results_meanfix/ 
+*.zip
+
+# Report
+*.tex
+*.bib
